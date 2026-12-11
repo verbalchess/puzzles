@@ -1,0 +1,96 @@
+# Builds the puzzle files from the Lichess puzzle database and publishes them to
+# https://verbalchess.github.io/puzzles/ (GitHub Pages, "GitHub Actions" source).
+# The files are never committed: each run builds them from scratch and publishes
+# them, so this repo stays small. Run it from the Actions tab ("Run workflow"),
+# about every six months, when Lichess has added puzzles.
+name: Build and publish the puzzles
+
+on:
+  workflow_dispatch:
+    inputs:
+      min_popularity:
+        description: "Skip puzzles with popularity below"
+        default: "70"
+      max_deviation:
+        description: "Skip puzzles with rating deviation at or above"
+        default: "110"
+      publish:
+        description: "Publish (unticked: build and report the size only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the Lichess puzzle database
+        run: |
+          curl -fL --retry 3 -o lichess_db_puzzle.csv.zst https://database.lichess.org/lichess_db_puzzle.csv.zst
+          ls -l lichess_db_puzzle.csv.zst
+
+      - name: Build the puzzle files
+        env:
+          MIN_POPULARITY: ${{ inputs.min_popularity }}
+          MAX_DEVIATION: ${{ inputs.max_deviation }}
+        run: |
+          set -o pipefail
+          zstd -dc lichess_db_puzzle.csv.zst |
+            php cli_build_puzzles.php - puzzle_openings.txt site "$MIN_POPULARITY" "$MAX_DEVIATION" 5000 1 2>&1 | tee build.log
+          rm lichess_db_puzzle.csv.zst
+          touch site/.nojekyll
+          cp README.md site/README.md
+          {
+            echo '<!DOCTYPE html><meta charset="utf-8"><title>Verbal Chess puzzles</title>'
+            echo '<p>Puzzle files for <a href="https://verbalchess.github.io/">Verbal Chess</a>, built from the'
+            echo '<a href="https://database.lichess.org/#puzzles">Lichess puzzle database</a> (CC0).'
+            echo "Built $(date -u +%Y-%m-%d). See <a href=\"index.json\">index.json</a>.</p>"
+          } > site/index.html
+
+      - name: Report the size, and stop if it is too big for GitHub Pages
+        run: |
+          bytes=$(du -sb site | cut -f1)
+          files=$(find site -type f | wc -l)
+          mb=$((bytes / 1000000))
+          {
+            echo "## Puzzle build"
+            echo
+            echo "- Size: **${mb} MB** in ${files} files (GitHub Pages allows 1,000 MB)"
+            echo "- Bands only: $(du -sb site/bands | cut -f1 | awk '{printf "%d MB", $1/1000000}'), rare categories: $(du -sb site/categories 2>/dev/null | cut -f1 | awk '{printf "%d MB", $1/1000000}')"
+            echo
+            echo '```'
+            grep -E "read, .* kept|opening categories|themes:" build.log | cut -c1-400
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$bytes" -gt 950000000 ]; then
+            echo "::error::The puzzle files are ${mb} MB, too close to GitHub Pages' 1 GB limit. Raise the minimum popularity or lower the maximum deviation."
+            exit 1
+          fi
+
+      - name: Package for GitHub Pages
+        if: inputs.publish
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  publish:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

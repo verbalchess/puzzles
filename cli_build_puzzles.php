@@ -85,6 +85,7 @@ foreach (array("PuzzleId", "FEN", "Moves", "Rating", "Popularity", "RatingDeviat
 		exit("the CSV has no $need column\n");
 
 $themes = array();           // theme name => index, in order of first appearance
+$hanging_pieces = 0;         // puzzles given our hangingPieces theme
 $counts = array();           // category => puzzles kept
 $band_category_counts = array();   // category => band => puzzles kept (for "how many puzzles fit")
 $band_files = array();
@@ -120,7 +121,13 @@ while (($row = fgetcsv($in, 0, ",", '"', "")) !== false) {
 	}
 	$categories = array("pieces$pieces");
 	$theme_list = array();
-	foreach (preg_split('/\s+/', trim($row[$col["Themes"]]), -1, PREG_SPLIT_NO_EMPTY) as $theme) {
+	$row_themes = preg_split('/\s+/', trim($row[$col["Themes"]]), -1, PREG_SPLIT_NO_EMPTY);
+	// our own theme: Hanging Pieces, the one-move puzzles whose answer takes a piece
+	if (is_hanging_pieces($fen, $moves, $row_themes)) {
+		$row_themes[] = "hangingPieces";
+		$hanging_pieces++;
+	}
+	foreach ($row_themes as $theme) {
 		if (!isset($themes[$theme]))
 			$themes[$theme] = count($themes);
 		$theme_list[] = $themes[$theme];
@@ -199,6 +206,7 @@ file_put_contents("$folder/index.json", json_encode($index, JSON_UNESCAPED_SLASH
 fwrite(STDERR, "\n$read read, $total kept; dropped: popularity < $min_popularity: {$dropped['popularity']}, " .
                "deviation >= $max_deviation: {$dropped['deviation']}, unreadable: {$dropped['bad']}\n");
 fwrite(STDERR, count($themes) . " themes: " . implode(" ", array_keys($themes)) . "\n");
+fwrite(STDERR, "$hanging_pieces Hanging Pieces puzzles (one move, a capture, not mate)\n");
 fwrite(STDERR, sprintf("%.1f MB in the bands, %.1f MB in %d category folders (under %s%% of puzzles); before compression\n",
                        $bytes / 1048576, $category_bytes / 1048576, count($index_categories), $rare_percent));
 foreach ($opening_names as $name)
@@ -206,6 +214,71 @@ foreach ($opening_names as $name)
 		fwrite(STDERR, "opening never seen: $name\n");
 
 // ---- helpers
+
+// The FEN's board as square => piece ("e4" => "P")
+function board_of_fen($fen)
+{
+	$board = array();
+	$rank = 8;
+	foreach (explode("/", explode(" ", $fen)[0]) as $row) {
+		$file = 0;
+		for ($i = 0; $i < strlen($row); $i++) {
+			$ch = $row[$i];
+			if (ctype_digit($ch))
+				$file += intval($ch);
+			else {
+				$board[chr(97 + $file) . $rank] = $ch;
+				$file++;
+			}
+		}
+		$rank--;
+	}
+	return $board;
+}
+
+// does a move (UCI) on the board take a piece: onto an occupied square, or en passant
+function move_captures($board, $uci)
+{
+	$from = substr($uci, 0, 2);
+	$to = substr($uci, 2, 2);
+	if (isset($board[$to]))
+		return true;
+	return isset($board[$from]) && strtolower($board[$from]) == "p" && $from[0] != $to[0];
+}
+
+// a move (UCI) played on the board (castling's rook and en passant included)
+function play_move($board, $uci)
+{
+	$from = substr($uci, 0, 2);
+	$to = substr($uci, 2, 2);
+	if (!isset($board[$from]))
+		return $board;
+	$piece = $board[$from];
+	if (strtolower($piece) == "p" && $from[0] != $to[0] && !isset($board[$to]))
+		unset($board[$to[0] . $from[1]]);                          // en passant
+	if (strtolower($piece) == "k" && abs(ord($from[0]) - ord($to[0])) == 2) {  // castling: the rook too
+		$rank = $from[1];
+		if ($to[0] == "g") { $board["f$rank"] = $board["h$rank"]; unset($board["h$rank"]); }
+		else { $board["d$rank"] = $board["a$rank"]; unset($board["a$rank"]); }
+	}
+	unset($board[$from]);
+	if (strlen($uci) > 4)
+		$piece = ctype_upper($piece) ? strtoupper($uci[4]) : strtolower($uci[4]);
+	$board[$to] = $piece;
+	return $board;
+}
+
+// Hanging Pieces (a user's idea): a one-move puzzle (Lichess's oneMove) whose
+// answer takes a piece, and isn't a mate: find the piece left free, and take it
+function is_hanging_pieces($fen, $moves, $themes)
+{
+	if (!in_array("oneMove", $themes) || in_array("mate", $themes) || in_array("mateIn1", $themes))
+		return false;
+	$list = preg_split('/\s+/', trim($moves));
+	if (count($list) != 2)
+		return false;
+	return move_captures(play_move(board_of_fen($fen), $list[0]), $list[1]);
+}
 
 // pieces in the position the player sees: the FEN's, less one if the
 // opponent's first move captures (onto an occupied square, or en passant)

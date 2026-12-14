@@ -92,7 +92,7 @@ $band_files = array();
 $band_counts = array();
 $read = 0;
 $total = 0;
-$dropped = array("popularity" => 0, "deviation" => 0, "bad" => 0);
+$dropped = array("popularity" => 0, "deviation" => 0, "bad" => 0, "underpromotion" => 0);
 
 while (($row = fgetcsv($in, 0, ",", '"', "")) !== false) {
 	$read++;
@@ -117,6 +117,13 @@ while (($row = fgetcsv($in, 0, ",", '"', "")) !== false) {
 	$pieces = pieces_after_first_move($fen, $moves);
 	if ($pieces <= 0 || $moves == "") {
 		$dropped["bad"]++;
+		continue;
+	}
+	// promotions are always to a queen in the app (as in Play Computer), so a puzzle
+	// whose answer promotes to anything else can't be solved: it's left out, and with
+	// it the Underpromotion category
+	if (underpromotes($moves)) {
+		$dropped["underpromotion"]++;
 		continue;
 	}
 	$categories = array("pieces$pieces");
@@ -204,7 +211,8 @@ file_put_contents("$folder/index.json", json_encode($index, JSON_UNESCAPED_SLASH
 
 // ---- statistics
 fwrite(STDERR, "\n$read read, $total kept; dropped: popularity < $min_popularity: {$dropped['popularity']}, " .
-               "deviation >= $max_deviation: {$dropped['deviation']}, unreadable: {$dropped['bad']}\n");
+               "deviation >= $max_deviation: {$dropped['deviation']}, " .
+               "answer promotes to other than a queen: {$dropped['underpromotion']}, unreadable: {$dropped['bad']}\n");
 fwrite(STDERR, count($themes) . " themes: " . implode(" ", array_keys($themes)) . "\n");
 fwrite(STDERR, "$hanging_pieces Hanging Pieces puzzles (one move, a capture, not mate)\n");
 fwrite(STDERR, sprintf("%.1f MB in the bands, %.1f MB in %d category folders (under %s%% of puzzles); before compression\n",
@@ -282,6 +290,17 @@ function is_hanging_pieces($fen, $moves, $themes)
 
 // pieces in the position the player sees: the FEN's, less one if the
 // opponent's first move captures (onto an occupied square, or en passant)
+// does one of the player's moves (the 2nd, 4th, ...: the 1st is the opponent's)
+// promote to a rook, bishop or knight?
+function underpromotes($moves)
+{
+	$list = preg_split('/\s+/', trim($moves));
+	for ($i = 1; $i < count($list); $i += 2)
+		if (strlen($list[$i]) == 5 && $list[$i][4] != "q")
+			return true;
+	return false;
+}
+
 function pieces_after_first_move($fen, $moves)
 {
 	$parts = explode(" ", $fen);

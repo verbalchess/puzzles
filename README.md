@@ -37,6 +37,27 @@ The app keeps each file on the device once it has been downloaded, so puzzles
 work offline in rating ranges already played. The build date is on every file
 address, so a new build's files never mix with an old one's.
 
+## Exercises
+
+The files for Verbal Chess's Exercises (Learn & My Games: Their Threats, Count
+Them, ...) are published here too, under `exercises/`. They come from real
+Lichess games run through Stockfish, which takes a day on a fast computer, so
+they aren't built by the workflow: they're made with verbalchess.github.io's
+`scripts/forcing_positions.py` (and `rate_positions.py`), packed by
+`scripts/build_exercises.py`, and attached as `exercises.tar.gz` to this repo's
+release tagged `exercises`:
+
+    python3 scripts/build_exercises.py ~/forcing_rated --out ~/exercises_site
+    tar -czf exercises.tar.gz -C ~/exercises_site .
+
+then on GitHub: Releases, the `exercises` release (the first time: Draft a new
+release, tag `exercises`), and attach the file, replacing the old one. Then run
+the workflow, which publishes the puzzles and the exercises together. A run
+without the release publishes the puzzles alone, with a warning.
+
+`exercises/index.json` lists each bucket's positions by 100-point rating band;
+`exercises/<bucket>/<band>/<n>.json` holds them, 200 to a file.
+
 ## Licence
 
 The puzzle data is CC0 (Lichess). The build script is MIT, © Henry Feldman.

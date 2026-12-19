@@ -1,8 +1,10 @@
 # Builds the puzzle files from the Lichess puzzle database and publishes them to
-# https://verbalchess.github.io/puzzles/ (GitHub Pages, "GitHub Actions" source).
-# The files are never committed: each run builds them from scratch and publishes
-# them, so this repo stays small. Run it from the Actions tab ("Run workflow"),
-# about every six months, when Lichess has added puzzles.
+# https://verbalchess.github.io/puzzles/ (GitHub Pages, "GitHub Actions" source),
+# with the exercise files (Learn & My Games > Exercises) from the "exercises"
+# release under exercises/. The files are never committed: each run builds them
+# from scratch and publishes them, so this repo stays small. Run it from the
+# Actions tab ("Run workflow"), about every six months, when Lichess has added
+# puzzles, and after a new exercises.tar.gz is attached to the release.
 name: Build and publish the puzzles
 
 on:
@@ -20,7 +22,7 @@ on:
         default: true
 
 permissions:
-  contents: read
+  contents: read            # (also reads the exercises release)
   pages: write
   id-token: write
 
@@ -58,6 +60,23 @@ jobs:
             echo "Built $(date -u +%Y-%m-%d). See <a href=\"index.json\">index.json</a>.</p>"
           } > site/index.html
 
+      # The exercise positions are built on a computer with Stockfish (verbalchess.github.io's
+      # scripts/forcing_positions.py, then build_exercises.py) and attached to this repo's
+      # "exercises" release as exercises.tar.gz. Each run publishes them again, since a
+      # publish replaces the whole site.
+      - name: Add the exercises (from the "exercises" release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download exercises --repo "${{ github.repository }}" --pattern exercises.tar.gz; then
+            mkdir -p site/exercises
+            tar -xzf exercises.tar.gz -C site/exercises
+            rm exercises.tar.gz
+            ls site/exercises
+          else
+            echo "::warning::No exercises.tar.gz on an \"exercises\" release: published without the exercises."
+          fi
+
       - name: Report the size, and stop if it is too big for GitHub Pages
         run: |
           bytes=$(du -sb site | cut -f1)
@@ -68,6 +87,7 @@ jobs:
             echo
             echo "- Size: **${mb} MB** in ${files} files (GitHub Pages allows 1,000 MB)"
             echo "- Bands only: $(du -sb site/bands | cut -f1 | awk '{printf "%d MB", $1/1000000}'), rare categories: $(du -sb site/categories 2>/dev/null | cut -f1 | awk '{printf "%d MB", $1/1000000}')"
+            echo "- Exercises: $(du -sb site/exercises 2>/dev/null | cut -f1 | awk '{printf "%d MB", $1/1000000}')"
             echo
             echo '```'
             grep -E "read, .* kept|opening categories|themes:" build.log | cut -c1-400

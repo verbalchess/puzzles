@@ -61,3 +61,22 @@ without the release publishes the puzzles alone, with a warning.
 ## Licence
 
 The puzzle data is CC0 (Lichess). The build script is MIT, © Henry Feldman.
+
+## Endgames
+
+The Endgame Trainer's positions (Learn & My Games > Endgame Trainer) are published under
+`endgames/` the same way. They are real endgames from Lichess rapid and classical games,
+judged by the Syzygy tablebases (6 men or fewer) or Stockfish: made on a computer with
+Stockfish by verbalchess.github.io's `scripts/endgame_positions.py`, packed by
+`scripts/build_endgames.py`, and attached as `endgames.tar.gz` to this repo's release
+tagged `endgames`:
+
+    python3 scripts/build_endgames.py ~/endgames --out ~/endgames_site
+    tar -czf endgames.tar.gz -C ~/endgames_site .
+
+then attach it to the `endgames` release (the first time: Draft a new release, tag
+`endgames`) and run the workflow.
+
+`endgames/index.json` lists each family (pawn, rook, minor, queen, mixed, complex) by
+level (novice to master), with how many positions each has and how often the real players
+managed them; `endgames/<family>/<level>/<n>.json` holds them, 250 to a file.

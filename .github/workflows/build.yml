@@ -1,7 +1,7 @@
 # Builds the puzzle files from the Lichess puzzle database and publishes them to
 # https://verbalchess.github.io/puzzles/ (GitHub Pages, "GitHub Actions" source),
 # with the exercise files (Learn & My Games > Exercises) from the "exercises"
-# release under exercises/. The files are never committed: each run builds them
+# release under exercises/, and the Endgame Trainer's from the "endgames" release under endgames/. The files are never committed: each run builds them
 # from scratch and publishes them, so this repo stays small. Run it from the
 # Actions tab ("Run workflow"), about every six months, when Lichess has added
 # puzzles, and after a new exercises.tar.gz is attached to the release.
@@ -22,7 +22,7 @@ on:
         default: true
 
 permissions:
-  contents: read            # (also reads the exercises release)
+  contents: read            # (also reads the exercises and endgames releases)
   pages: write
   id-token: write
 
@@ -77,6 +77,22 @@ jobs:
             echo "::warning::No exercises.tar.gz on an \"exercises\" release: published without the exercises."
           fi
 
+      # The Endgame Trainer positions, the same way: made with verbalchess.github.io's
+      # scripts/endgame_positions.py, packed by build_endgames.py and attached to the
+      # "endgames" release as endgames.tar.gz.
+      - name: Add the endgames (from the "endgames" release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download endgames --repo "${{ github.repository }}" --pattern endgames.tar.gz; then
+            mkdir -p site/endgames
+            tar -xzf endgames.tar.gz -C site/endgames
+            rm endgames.tar.gz
+            ls site/endgames
+          else
+            echo "::warning::No endgames.tar.gz on an \"endgames\" release: published without the endgames."
+          fi
+
       - name: Report the size, and stop if it is too big for GitHub Pages
         run: |
           bytes=$(du -sb site | cut -f1)
@@ -88,6 +104,7 @@ jobs:
             echo "- Size: **${mb} MB** in ${files} files (GitHub Pages allows 1,000 MB)"
             echo "- Bands only: $(du -sb site/bands | cut -f1 | awk '{printf "%d MB", $1/1000000}'), rare categories: $(du -sb site/categories 2>/dev/null | cut -f1 | awk '{printf "%d MB", $1/1000000}')"
             echo "- Exercises: $(du -sb site/exercises 2>/dev/null | cut -f1 | awk '{printf "%d MB", $1/1000000}')"
+            echo "- Endgames: $(du -sb site/endgames 2>/dev/null | cut -f1 | awk '{printf "%d MB", $1/1000000}')"
             echo
             echo '```'
             grep -E "read, .* kept|opening categories|themes:" build.log | cut -c1-400

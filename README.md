@@ -7,8 +7,14 @@ Puzzle Visualization, Timed Puzzles and Blindfold Puzzles, published at
 They are built from the [Lichess puzzle database](https://database.lichess.org/#puzzles),
 which Lichess releases under CC0, by `cli_build_puzzles.php`. The files are not
 kept in this repo: the **Build and publish the puzzles** workflow (Actions tab →
-Run workflow) downloads the database, builds the files and publishes them to
-GitHub Pages. Run it about every six months to pick up new puzzles.
+Run workflow) publishes them to GitHub Pages.
+
+The workflow keeps the puzzle files it last built as `puzzles.tar.zst` on the release
+tagged `puzzles`, and an ordinary run publishes those again, with the exercises and
+endgames below. That takes a couple of minutes and leaves the puzzles exactly as they
+were. To pick up new puzzles, about every six months, tick **Rebuild the puzzles** when
+running it: it downloads the database, builds the files (about 15 minutes) and saves
+them for the runs after it. The first run with nothing saved builds them too.
 
 ## What is kept
 

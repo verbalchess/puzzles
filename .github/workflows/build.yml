@@ -2,14 +2,23 @@
 # https://verbalchess.github.io/puzzles/ (GitHub Pages, "GitHub Actions" source),
 # with the exercise files (Learn & My Games > Exercises) from the "exercises"
 # release under exercises/, and the Endgame Trainer's from the "endgames" release under endgames/. The files are never committed: each run builds them
-# from scratch and publishes them, so this repo stays small. Run it from the
-# Actions tab ("Run workflow"), about every six months, when Lichess has added
-# puzzles, and after a new exercises.tar.gz is attached to the release.
+# from release files and publishes them, so this repo stays small. Run it from the
+# Actions tab ("Run workflow") after a new exercises.tar.gz or endgames.tar.gz is
+# attached to its release: that takes a couple of minutes, because the puzzle files
+# come from the saved build (the "puzzles" release, puzzles.tar.zst). About every six
+# months, when Lichess has added puzzles, tick "Rebuild the puzzles": that downloads
+# the database, builds the puzzle files again (about 15 minutes) and saves them for
+# the runs after it. (Henry, Jan 1, 2027: an exercise update shouldn't wait on the
+# puzzles, or change them.) With no saved build yet, the puzzles are built.
 name: Build and publish the puzzles
 
 on:
   workflow_dispatch:
     inputs:
+      rebuild_puzzles:
+        description: "Rebuild the puzzles from the Lichess database (unticked: use the saved build)"
+        type: boolean
+        default: false
       min_popularity:
         description: "Skip puzzles with popularity below"
         default: "70"
@@ -22,7 +31,7 @@ on:
         default: true
 
 permissions:
-  contents: read            # (also reads the exercises and endgames releases)
+  contents: write           # (reads the exercises and endgames releases; saves the puzzle build as the "puzzles" release)
   pages: write
   id-token: write
 
@@ -37,12 +46,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The puzzle files as they were last built, unless a rebuild is asked for or none is saved yet.
+      - name: Get the saved puzzle build (from the "puzzles" release)
+        id: saved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ inputs.rebuild_puzzles }}" != "true" ] &&
+             gh release download puzzles --repo "${{ github.repository }}" --pattern puzzles.tar.zst; then
+            zstd -dc puzzles.tar.zst | tar -xf -
+            rm puzzles.tar.zst
+            test -f site/index.json
+            echo "used=true" >> "$GITHUB_OUTPUT"
+            echo "The puzzles are the saved build of $(grep -o '"built" *: *"[^"]*"' site/index.json | head -1)."
+          else
+            echo "used=false" >> "$GITHUB_OUTPUT"
+            echo "The puzzles are built in this run."
+          fi
+
       - name: Download the Lichess puzzle database
+        if: steps.saved.outputs.used != 'true'
         run: |
           curl -fL --retry 3 -o lichess_db_puzzle.csv.zst https://database.lichess.org/lichess_db_puzzle.csv.zst
           ls -l lichess_db_puzzle.csv.zst
 
       - name: Build the puzzle files
+        if: steps.saved.outputs.used != 'true'
         env:
           MIN_POPULARITY: ${{ inputs.min_popularity }}
           MAX_DEVIATION: ${{ inputs.max_deviation }}
@@ -59,6 +88,7 @@ jobs:
             echo '<a href="https://database.lichess.org/#puzzles">Lichess puzzle database</a> (CC0).'
             echo "Built $(date -u +%Y-%m-%d). See <a href=\"index.json\">index.json</a>.</p>"
           } > site/index.html
+          grep -E "read, .* kept|opening categories|themes:" build.log | cut -c1-400 > puzzle_build_summary.txt || true
 
       # The exercise positions are built on a computer with Stockfish (verbalchess.github.io's
       # scripts/forcing_positions.py, then build_exercises.py) and attached to this repo's
@@ -101,19 +131,40 @@ jobs:
           {
             echo "## Puzzle build"
             echo
+            if [ "${{ steps.saved.outputs.used }}" = "true" ]; then
+              echo "- Puzzles: the **saved build** of $(grep -o '"built" *: *"[^"]*"' site/index.json | head -1 | grep -o '[0-9-]\{10\}') (tick \"Rebuild the puzzles\" for new ones)"
+            else
+              echo "- Puzzles: **built in this run** and saved for the runs after it"
+            fi
             echo "- Size: **${mb} MB** in ${files} files (GitHub Pages allows 1,000 MB)"
             echo "- Bands only: $(du -sb site/bands | cut -f1 | awk '{printf "%d MB", $1/1000000}'), rare categories: $(du -sb site/categories 2>/dev/null | cut -f1 | awk '{printf "%d MB", $1/1000000}')"
             echo "- Exercises: $(du -sb site/exercises 2>/dev/null | cut -f1 | awk '{printf "%d MB", $1/1000000}')"
             echo "- Endgames: $(du -sb site/endgames 2>/dev/null | cut -f1 | awk '{printf "%d MB", $1/1000000}')"
             echo
             echo '```'
-            grep -E "read, .* kept|opening categories|themes:" build.log | cut -c1-400
+            cat puzzle_build_summary.txt 2>/dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$bytes" -gt 950000000 ]; then
             echo "::error::The puzzle files are ${mb} MB, too close to GitHub Pages' 1 GB limit. Raise the minimum popularity or lower the maximum deviation."
             exit 1
           fi
+
+      # Only after the size check: a build too big to publish isn't saved either. Without the
+      # exercises and endgames, which have their own releases.
+      - name: Save the puzzle build (to the "puzzles" release)
+        if: steps.saved.outputs.used != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          tar --exclude=site/exercises --exclude=site/endgames -cf - site puzzle_build_summary.txt | zstd -T0 -6 -q -o puzzles.tar.zst
+          ls -l puzzles.tar.zst
+          gh release view puzzles --repo "${{ github.repository }}" > /dev/null 2>&1 ||
+            gh release create puzzles --repo "${{ github.repository }}" --title "The puzzle build" \
+              --notes "The puzzle files as the workflow last built them (puzzles.tar.zst). A run uses them unless \"Rebuild the puzzles\" is ticked, so an exercise or endgame update takes a couple of minutes and leaves the puzzles as they are."
+          gh release upload puzzles puzzles.tar.zst --repo "${{ github.repository }}" --clobber
+          rm puzzles.tar.zst
 
       - name: Package for GitHub Pages
         if: inputs.publish
